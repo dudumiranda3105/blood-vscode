@@ -428,6 +428,49 @@ class BloodTaskProvider implements vscode.TaskProvider {
   }
 }
 
+async function saveBeforeRun(file?: string): Promise<boolean> {
+  const root = file ? resolveProjectRoot(file) : undefined;
+  const dirty = vscode.workspace.textDocuments.filter(
+    (d) => 
+      d.isDirty &&
+      d.uri.scheme === "file" &&
+      d.languageId === "blood" &&
+      (root ? resolveProjectRoot(d.uri.fsPath) === root : d.uri.fsPath === file)
+  );
+  if (dirty.length === 0) {
+    return true;
+  }
+  const config = vscode.workspace.getConfiguration("blood");
+  let mode = config.get<string>("saveBeforeRun", "ask");
+
+    if (mode === "ask") {
+    const skip = "Don't save and run";
+    const save = "Save and run";
+    const skipAlways = "Don't save, run, and don't ask again";
+    const saveAlways = "Save, run, and don't ask again";
+    const choice = await vscode.window.showQuickPick(
+      [skip, save, skipAlways, saveAlways],
+      { placeHolder: "You have unsaved Blood files.", ignoreFocusOut: true }
+    );
+    if (!choice) {
+      return false; // Cancel or Esc: don't run
+    }
+    mode = choice === save || choice === saveAlways ? "always" : "never";
+    if (choice === skipAlways || choice === saveAlways) {
+      await config.update("saveBeforeRun", mode, vscode.ConfigurationTarget.Global);
+    }
+  }
+
+  if (mode === "always") {
+    for (const doc of dirty) {
+      if (!(await doc.save())) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+  
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   outputChannel = vscode.window.createOutputChannel("Blood Language Server");
   statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
@@ -484,8 +527,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         runBloodInTerminal(["test", rel, "-k", testName, "--exact"], filePath);
       }
     ),
-    vscode.commands.registerCommand("blood.run", (fileArg?: string) => {
+    vscode.commands.registerCommand("blood.run", async (fileArg?: string) => {
       const file = fileArg ?? vscode.window.activeTextEditor?.document.uri.fsPath;
+      if (!(await saveBeforeRun(file))) {
+        return;
+      }
       runBloodInTerminal(["run"], file);
     }),
     vscode.commands.registerCommand("blood.build", () => {

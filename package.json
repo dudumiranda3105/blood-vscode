@@ -254,6 +254,12 @@
           "type": "boolean",
           "default": true,
           "description": "Show `Run test` and `Run main` CodeLens actions in `.blood` files."
+        },
+        "blood.saveBeforeRun": {
+          "type": "string",
+          "enum": ["ask", "always", "never"],
+          "default": "ask",
+          "description": "Save dirty (unsaved) Blood files before running."
         }
       }
     }
